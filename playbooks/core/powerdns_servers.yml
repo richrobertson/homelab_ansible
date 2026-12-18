@@ -108,6 +108,15 @@
         # which served DSM's Web Station default page for this hostname.
         address: "{{ pdns_rec_split_dns_gateway_ip }}"
         serial: 2026072901
+      # LAN-only since 2026-12-18 (homelab_flux #197): no public DNS record and
+      # the gateway DENYs them over Cloudflare, so these zones are the only way
+      # they resolve. Removing one makes that app unreachable on the LAN.
+      kermit.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
+      rdp.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
     pdns_rec_config:
 
       # Listen Address
@@ -159,6 +168,8 @@
       auth-zones:
         - "plex.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/plex.myrobertson.com.zone"
         - "drive.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/drive.myrobertson.com.zone"
+        - "kermit.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/kermit.myrobertson.com.zone"
+        - "rdp.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/rdp.myrobertson.com.zone"
 
       forward-zones-recurse:
         - ".=1.1.1.1;8.8.8.8;"
