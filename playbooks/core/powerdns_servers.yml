@@ -108,6 +108,45 @@
         # which served DSM's Web Station default page for this hostname.
         address: "{{ pdns_rec_split_dns_gateway_ip }}"
         serial: 2026072901
+      # LAN-only since 2026-12-18 (homelab_flux #197): no public DNS record and
+      # the gateway DENYs them over Cloudflare, so these zones are the only way
+      # they resolve. Removing one makes that app unreachable on the LAN.
+      kermit.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
+      rdp.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
+      code.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
+      n8n.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
+      netbox.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
+      syncthing.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
+      sonarr.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
+      radarr.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
+      lidarr.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
+      prowlarr.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
+      tautulli.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
+      trilium.myrobertson.com:
+        address: "{{ pdns_rec_split_dns_gateway_ip }}"
+        serial: 2026121801
     pdns_rec_config:
 
       # Listen Address
@@ -159,6 +198,18 @@
       auth-zones:
         - "plex.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/plex.myrobertson.com.zone"
         - "drive.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/drive.myrobertson.com.zone"
+        - "kermit.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/kermit.myrobertson.com.zone"
+        - "rdp.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/rdp.myrobertson.com.zone"
+        - "code.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/code.myrobertson.com.zone"
+        - "n8n.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/n8n.myrobertson.com.zone"
+        - "netbox.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/netbox.myrobertson.com.zone"
+        - "syncthing.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/syncthing.myrobertson.com.zone"
+        - "sonarr.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/sonarr.myrobertson.com.zone"
+        - "radarr.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/radarr.myrobertson.com.zone"
+        - "lidarr.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/lidarr.myrobertson.com.zone"
+        - "prowlarr.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/prowlarr.myrobertson.com.zone"
+        - "tautulli.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/tautulli.myrobertson.com.zone"
+        - "trilium.myrobertson.com={{ pdns_rec_split_dns_zone_dir }}/trilium.myrobertson.com.zone"
 
       forward-zones-recurse:
         - ".=1.1.1.1;8.8.8.8;"
