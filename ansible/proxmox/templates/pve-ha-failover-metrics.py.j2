@@ -30,6 +30,20 @@
 # services, which it does not guarantee. Both are exported so the alert can
 # treat them differently.
 #
+# THE SIMULATED PLACEMENT (added 2026-12-26, with `crs: ha=static`). Once the
+# cluster's HA scheduler is static, Proxmox does spread services by load: for
+# each service it takes the highest-priority online nodes of the service's
+# node-affinity rule (any node when none applies or none is online, since every
+# rule here is non-strict) and picks the one with the lowest static load - the
+# configured memory of everything already running there, relative to capacity.
+# placement="simulated" replays that, largest guest first, and reports the
+# tightest survivor's free memory afterwards. It is an approximation of the
+# real TOPSIS score (which also weighs CPU), close enough to say whether a
+# realistic failover fits. worst_case stays exported for reference; the
+# placement-risk alert now keys on simulated. If the cluster is ever switched
+# back to `ha=basic`, simulated stops describing reality - the collector exports
+# proxmox_ha_crs_static so the alert can tell.
+#
 # EVERY NODE PUBLISHES, DELIBERATELY. These are cluster-wide numbers, so all
 # three nodes emit identical series and the alert rules collapse them with
 # `max by(failed_node, placement)`.
@@ -70,6 +84,59 @@ def pvesh(path, rtype):
         return None
 
 
+def read_crs_static():
+    """True when datacenter.cfg sets the HA scheduler to static."""
+    try:
+        with open("/etc/pve/datacenter.cfg") as fh:
+            for line in fh:
+                key, _, val = line.partition(":")
+                if key.strip() == "crs":
+                    return any(p.strip() == "ha=static" for p in val.split(","))
+    except OSError:
+        pass
+    return False
+
+
+def read_node_affinity():
+    """sid -> {node: priority} from enabled node-affinity rules."""
+    rules = pvesh("/cluster/ha/rules", "node-affinity")
+    if rules is None:
+        return None
+    out = {}
+    for r in rules:
+        if r.get("type") != "node-affinity" or r.get("disable"):
+            continue
+        prio = {}
+        for part in str(r.get("nodes", "")).split(","):
+            name, _, pr = part.strip().partition(":")
+            if name:
+                prio[name] = int(pr) if pr else 0
+        for sid in str(r.get("resources", "")).split(","):
+            if sid.strip():
+                out[sid.strip()] = prio
+    return out
+
+
+def simulate_static(survivors, free, static_mem, capacity, moving, affinity):
+    """Replay the static CRS: largest guest first, onto the highest-priority
+    surviving nodes of its rule, choosing the lowest committed-memory ratio.
+    Returns the tightest survivor's free memory after placement."""
+    free = dict(free)
+    load = dict(static_mem)
+    for sid, mem in sorted(moving, key=lambda x: -x[1]):
+        prio = affinity.get(sid, {})
+        ranked = [n for n in survivors if n in prio]
+        if ranked:
+            top = max(prio[n] for n in ranked)
+            cands = [n for n in ranked if prio[n] == top]
+        else:
+            cands = list(survivors)
+        target = min(cands, key=lambda n: ((load[n] + mem) / capacity[n] if capacity[n] else 1e9, n))
+        load[target] += mem
+        free[target] -= mem
+    return min(free[n] for n in survivors)
+
+
 def main():
     nodes = pvesh("/cluster/resources", "node")
     guests = pvesh("/cluster/resources", "vm")
@@ -83,6 +150,10 @@ def main():
     online = [n for n in nodes if n.get("status") == "online"]
     if not online:
         return 0
+    affinity = read_node_affinity()
+    if affinity is None:
+        return 0
+    crs_static = read_crs_static()
 
     # Free memory per node. maxmem/mem come from the same cluster snapshot as
     # the guest list, so the two sides of the subtraction are consistent.
@@ -95,16 +166,24 @@ def main():
     # fresh and its balloon target is its configured size.
     ha_mem = dict.fromkeys(free, 0)
     ha_count = dict.fromkeys(free, 0)
+    ha_guests = {n: [] for n in free}
+    # The static scheduler's view of load: configured memory of every running
+    # guest, HA or not, against the node's capacity.
+    static_mem = dict.fromkeys(free, 0)
+    capacity = {n["node"]: int(n.get("maxmem", 0)) for n in online}
     for g in guests:
         if g.get("status") != "running":
-            continue
-        if not g.get("hastate") or g.get("hastate") == "-":
             continue
         node = g.get("node")
         if node not in ha_mem:
             continue
+        static_mem[node] += int(g.get("maxmem", 0))
+        if not g.get("hastate") or g.get("hastate") == "-":
+            continue
         ha_mem[node] += int(g.get("maxmem", 0))
         ha_count[node] += 1
+        sid = "%s:%s" % ("ct" if g.get("type") == "lxc" else "vm", g.get("vmid"))
+        ha_guests[node].append((sid, int(g.get("maxmem", 0))))
 
     lines = [
         "# HELP proxmox_ha_service_memory_bytes Configured memory of running HA-managed guests on this node, which must relocate if it fails.",
@@ -113,10 +192,12 @@ def main():
         "# TYPE proxmox_ha_service_count gauge",
         "# HELP proxmox_node_memory_free_bytes Free memory on this node from the Proxmox cluster snapshot.",
         "# TYPE proxmox_node_memory_free_bytes gauge",
-        "# HELP proxmox_ha_failover_headroom_bytes Spare memory after absorbing failed_node's HA guests. Negative means the failover cannot fit. placement=aggregate sums the survivors; placement=worst_case assumes all guests land on the emptiest survivor.",
+        "# HELP proxmox_ha_failover_headroom_bytes Spare memory after absorbing failed_node's HA guests. Negative means the failover cannot fit. placement=aggregate sums the survivors; placement=worst_case assumes all guests land on the emptiest survivor; placement=simulated replays the static HA scheduler and reports the tightest survivor.",
         "# TYPE proxmox_ha_failover_headroom_bytes gauge",
         "# HELP proxmox_ha_failover_collector_success Whether the last collection completed.",
         "# TYPE proxmox_ha_failover_collector_success gauge",
+        "# HELP proxmox_ha_crs_static Whether datacenter.cfg sets crs ha=static (1) - placement=simulated assumes it.",
+        "# TYPE proxmox_ha_crs_static gauge",
         "# HELP proxmox_ha_nodes_online Number of online nodes in the cluster.",
         "# TYPE proxmox_ha_nodes_online gauge",
     ]
@@ -139,7 +220,13 @@ def main():
         lines.append(
             'proxmox_ha_failover_headroom_bytes{failed_node="%s",placement="worst_case"} %d'
             % (failed, worst))
+        sim = simulate_static(survivors, free, static_mem, capacity,
+                              ha_guests[failed], affinity)
+        lines.append(
+            'proxmox_ha_failover_headroom_bytes{failed_node="%s",placement="simulated"} %d'
+            % (failed, sim))
 
+    lines.append("proxmox_ha_crs_static %d" % (1 if crs_static else 0))
     lines.append("proxmox_ha_nodes_online %d" % len(online))
     lines.append("proxmox_ha_failover_collector_success 1")
 
