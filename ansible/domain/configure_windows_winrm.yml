@@ -15,6 +15,11 @@
     windows_winrm_allowed_remote_addresses:
       - 192.168.1.0/24
       - 192.168.16.0/24
+      # prod k8s nodes (CP 10.30.x.2, workers 10.31.x.2): the ad-rotation
+      # CronJob reaches WinRM from here. Needed on any profile because rhonda
+      # (DC + own DNS) can come up on the Public profile after a reboot.
+      - 10.30.0.0/16
+      - 10.31.0.0/16
 
   tasks:
     - name: Validate WinRM credentials and allowed networks
